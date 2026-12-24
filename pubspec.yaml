@@ -1,0 +1,59 @@
+name: timestamp_camera_app
+description: "HRealCam - Cross-platform Timestamp Camera, QR & Barcode Scanner."
+publish_to: 'none'
+version: 2.1.2+18
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  camera: ^0.12.2
+  geolocator: ^14.1.2
+  geocoding: ^5.0.1
+  gal: ^3.0.1
+  intl: ^0.20.3
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.6
+  permission_handler: ^13.0.2
+  mobile_scanner: ^7.5.0
+  image_picker: ^1.2.4
+  google_mlkit_text_recognition: ^1.0.3
+  qr_flutter: ^4.1.0
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  share_plus: ^13.3.1
+  archive: ^4.7.1
+  camera_android: ^0.10.13
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/hrealcam_icon.png
+  fonts:
+    - family: SVNArial
+      fonts:
+        - asset: assets/fonts/SVN-Arial_Regular.ttf
+    - family: SVNSegoeUI
+      fonts:
+        - asset: assets/fonts/SVN-Segoe_UI.ttf
+    - family: SVNSegoeUICondensed
+      fonts:
+        - asset: assets/fonts/SVN-Segoe_UI_Condensed.ttf
+    - family: SVNTitillium
+      fonts:
+        - asset: assets/fonts/SVN-Titillium_medium.ttf
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+    - family: RobotoMono
+      fonts:
+        - asset: assets/fonts/RobotoMono-Regular.ttf

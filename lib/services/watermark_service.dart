@@ -1,0 +1,154 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:gal/gal.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/watermark_config.dart';
+
+class WatermarkService {
+  /// Burns the configured watermark text directly onto the captured photo and
+  /// saves it to the device gallery. Automatically aligns the photo canvas to
+  /// 16:9 landscape if the phone was held horizontally and the sensor delivered
+  /// a portrait-oriented buffer.
+  static Future<String> applyWatermarkAndSave({
+    required Uint8List imageBytes,
+    required WatermarkConfig config,
+    required List<String> lines,
+    DeviceOrientation deviceOrientation = DeviceOrientation.portraitUp,
+  }) async {
+    final codec = await ui.instantiateImageCodec(imageBytes);
+    final frame = await codec.getNextFrame();
+    final ui.Image originalImage = frame.image;
+
+    final int srcW = originalImage.width;
+    final int srcH = originalImage.height;
+
+    final bool wantLandscape =
+        deviceOrientation == DeviceOrientation.landscapeLeft ||
+            deviceOrientation == DeviceOrientation.landscapeRight;
+    final bool srcIsPortrait = srcH > srcW;
+
+    // Determine whether we need to rotate the source image so the output matches
+    // the physical way the user held the phone (16:9 landscape vs 9:16 portrait).
+    int rotateQuarterTurns = 0;
+    if (wantLandscape && srcIsPortrait) {
+      // landscapeLeft (top points left) needs 90° CCW (-90° = 3 turns CW)
+      // landscapeRight (top points right) needs 90° CW (1 turn CW)
+      rotateQuarterTurns =
+          deviceOrientation == DeviceOrientation.landscapeLeft ? 3 : 1;
+    } else if (!wantLandscape && !srcIsPortrait) {
+      rotateQuarterTurns = 1;
+    }
+
+    final int outW = (rotateQuarterTurns % 2 == 1) ? srcH : srcW;
+    final int outH = (rotateQuarterTurns % 2 == 1) ? srcW : srcH;
+    final double imgWidth = outW.toDouble();
+    final double imgHeight = outH.toDouble();
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, imgWidth, imgHeight));
+
+    // Draw original photo upright at full resolution
+    canvas.save();
+    if (rotateQuarterTurns == 1) {
+      canvas.translate(imgWidth, 0);
+      canvas.rotate(math.pi / 2);
+    } else if (rotateQuarterTurns == 2) {
+      canvas.translate(imgWidth, imgHeight);
+      canvas.rotate(math.pi);
+    } else if (rotateQuarterTurns == 3) {
+      canvas.translate(0, imgHeight);
+      canvas.rotate(-math.pi / 2);
+    }
+    canvas.drawImage(originalImage, Offset.zero, Paint());
+    canvas.restore();
+
+    if (lines.isNotEmpty) {
+      // Use the shorter side as reference so text looks consistent in both 9:16 and 16:9
+      final double shortSide = math.min(imgWidth, imgHeight);
+      final double scale = (shortSide / 390.0).clamp(1.0, 12.0);
+      final bool hasBackground = config.backgroundOpacity > 0.01;
+      final double paddingH = hasBackground ? 10.0 * scale : 0.0;
+      final double paddingV = hasBackground ? 6.0 * scale : 0.0;
+      final double margin = 14.0 * scale;
+      final double maxBoxWidth = imgWidth * 0.88;
+
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: lines.join('\n'),
+          style: config.buildTextStyle(scale: scale),
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: config.position.textAlign,
+      );
+
+      textPainter.layout(maxWidth: maxBoxWidth - paddingH * 2);
+
+      final double boxWidth = textPainter.width + paddingH * 2;
+      final double boxHeight = textPainter.height + paddingV * 2;
+
+      double boxLeft;
+      double boxTop;
+
+      switch (config.position) {
+        case WatermarkPosition.topLeft:
+          boxLeft = margin;
+          boxTop = margin;
+          break;
+        case WatermarkPosition.topRight:
+          boxLeft = imgWidth - boxWidth - margin;
+          boxTop = margin;
+          break;
+        case WatermarkPosition.bottomLeft:
+          boxLeft = margin;
+          boxTop = imgHeight - boxHeight - margin;
+          break;
+        case WatermarkPosition.bottomRight:
+          boxLeft = imgWidth - boxWidth - margin;
+          boxTop = imgHeight - boxHeight - margin;
+          break;
+      }
+
+      if (hasBackground) {
+        final bgRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(boxLeft, boxTop, boxWidth, boxHeight),
+          Radius.circular(6.0 * scale),
+        );
+        final bgPaint = Paint()
+          ..color = Colors.black.withValues(alpha: config.backgroundOpacity);
+        canvas.drawRRect(bgRect, bgPaint);
+      }
+
+      textPainter.paint(
+        canvas,
+        Offset(boxLeft + paddingH, boxTop + paddingV),
+      );
+    }
+
+    final picture = recorder.endRecording();
+    final ui.Image finalImage = await picture.toImage(outW, outH);
+
+    final ByteData? byteData =
+        await finalImage.toByteData(format: ui.ImageByteFormat.png);
+    originalImage.dispose();
+    finalImage.dispose();
+
+    if (byteData == null) {
+      throw Exception('Không thể xuất dữ liệu ảnh sau khi gắn watermark.');
+    }
+
+    final pngBytes = byteData.buffer.asUint8List();
+    final tempDir = await getTemporaryDirectory();
+    final fileName = 'TS_${DateTime.now().millisecondsSinceEpoch}.png';
+    final file = File('${tempDir.path}/$fileName');
+    await file.writeAsBytes(pngBytes, flush: true);
+
+    await Gal.putImage(file.path, album: 'HRealCam');
+
+    return file.path;
+  }
+}
