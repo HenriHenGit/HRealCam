@@ -131,6 +131,12 @@ void main() {
         quantity: 12,
         scannedAt: DateTime(2026, 12, 29, 1, 5),
       ),
+      TfProductItem(
+        id: '3',
+        barcode: '',
+        quantity: 3,
+        scannedAt: DateTime(2026, 12, 29, 1, 10),
+      ),
     ];
 
     final bytes = BarcodeExportService.buildTfXlsxBytes(items);
@@ -147,6 +153,11 @@ void main() {
       xml,
       contains('<c r="A2" t="inlineStr"><is><t>2701033000138</t></is></c><c r="B2"><v>12</v></c>'),
     );
+    expect(
+      xml,
+      contains('<c r="A3" t="inlineStr"><is><t>Không có mã</t></is></c><c r="B3"><v>3</v></c>'),
+    );
+    expect(items.last.hasBarcode, isFalse);
 
     final decoded = TfProductItem.fromJson(items.first.toJson());
     expect(decoded.barcode, '0089345678901');

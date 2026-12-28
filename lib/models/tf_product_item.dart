@@ -23,6 +23,8 @@ class TfProductItem {
     this.orientationIndex = 0,
   });
 
+  bool get hasBarcode => barcode.trim().isNotEmpty;
+
   DeviceOrientation get deviceOrientation {
     final safeIdx = orientationIndex.clamp(
       0,

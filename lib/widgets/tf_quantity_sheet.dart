@@ -21,6 +21,8 @@ Future<TfQuantityDialogResult?> showTfQuantitySheet(
   required String initialBarcode,
   int initialQuantity = 1,
   bool allowEditBarcode = false,
+  bool allowEmptyBarcode = false,
+  bool showBarcodeSection = true,
   Uint8List? capturedImageBytes,
   String? photoPath,
   String title = 'Nhập số lượng hàng TF',
@@ -39,6 +41,8 @@ Future<TfQuantityDialogResult?> showTfQuantitySheet(
       initialBarcode: initialBarcode,
       initialQuantity: initialQuantity < 1 ? 1 : initialQuantity,
       allowEditBarcode: allowEditBarcode,
+      allowEmptyBarcode: allowEmptyBarcode,
+      showBarcodeSection: showBarcodeSection,
       capturedImageBytes: capturedImageBytes,
       photoPath: photoPath,
       title: title,
@@ -51,6 +55,8 @@ class _TfQuantitySheetContent extends StatefulWidget {
   final String initialBarcode;
   final int initialQuantity;
   final bool allowEditBarcode;
+  final bool allowEmptyBarcode;
+  final bool showBarcodeSection;
   final Uint8List? capturedImageBytes;
   final String? photoPath;
   final String title;
@@ -60,6 +66,8 @@ class _TfQuantitySheetContent extends StatefulWidget {
     required this.initialBarcode,
     required this.initialQuantity,
     required this.allowEditBarcode,
+    required this.allowEmptyBarcode,
+    required this.showBarcodeSection,
     required this.capturedImageBytes,
     required this.photoPath,
     required this.title,
@@ -124,8 +132,12 @@ class _TfQuantitySheetContentState extends State<_TfQuantitySheetContent> {
   }
 
   void _submit() {
-    final barcode = _barcodeController.text.trim();
-    if (barcode.isEmpty) {
+    final barcode = widget.showBarcodeSection
+        ? _barcodeController.text.trim()
+        : '';
+    if (widget.showBarcodeSection &&
+        !widget.allowEmptyBarcode &&
+        barcode.isEmpty) {
       setState(() => _errorText = 'Mã barcode không được để trống');
       return;
     }
@@ -222,39 +234,65 @@ class _TfQuantitySheetContentState extends State<_TfQuantitySheetContent> {
             ),
             const SizedBox(height: 12),
 
-            // Photo thumbnail + Barcode preview or editable input
+            // Photo thumbnail + Barcode preview or optional input
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 _buildPhotoThumbnail(),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: widget.allowEditBarcode
-                      ? TextField(
-                          controller: _barcodeController,
-                          decoration: InputDecoration(
-                            labelText: 'Mã Barcode',
-                            isDense: true,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
+                  child: !widget.showBarcodeSection
+                      ? const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Chế độ TF nhanh (Real-time)',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          style: const TextStyle(
-                            fontFamily: 'RobotoMono',
-                            fontWeight: FontWeight.w600,
-                          ),
-                          onChanged: (_) => setState(() {}),
+                            SizedBox(height: 4),
+                            Text(
+                              'Chọn hoặc nhập số lượng bên dưới để gắn trực tiếp lên ảnh vừa chụp.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ],
                         )
-                      : GeneratedBarcodeView(
-                          data: _barcodeController.text,
-                          height: 44,
-                          showText: true,
-                          textFontSize: 12,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
-                          ),
-                        ),
+                      : widget.allowEditBarcode
+                          ? TextField(
+                              controller: _barcodeController,
+                              decoration: InputDecoration(
+                                labelText: widget.allowEmptyBarcode
+                                    ? 'Mã Barcode (không bắt buộc)'
+                                    : 'Mã Barcode',
+                                hintText: widget.allowEmptyBarcode
+                                    ? 'Để trống nếu sản phẩm không có mã'
+                                    : null,
+                                isDense: true,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              style: const TextStyle(
+                                fontFamily: 'RobotoMono',
+                                fontWeight: FontWeight.w600,
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            )
+                          : GeneratedBarcodeView(
+                              data: _barcodeController.text,
+                              height: 44,
+                              showText: true,
+                              textFontSize: 12,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                            ),
                 ),
               ],
             ),

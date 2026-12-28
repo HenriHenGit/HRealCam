@@ -167,6 +167,8 @@ class BarcodeReviewScreen extends StatefulWidget {
 class _BarcodeReviewScreenState extends State<BarcodeReviewScreen> {
   late bool _showPhoto;
 
+  bool get _hasBarcode => widget.barcode.trim().isNotEmpty;
+
   bool get _hasPhoto =>
       widget.photoPath != null &&
       widget.photoPath!.isNotEmpty &&
@@ -175,7 +177,7 @@ class _BarcodeReviewScreenState extends State<BarcodeReviewScreen> {
   @override
   void initState() {
     super.initState();
-    _showPhoto = widget.initialShowPhoto && _hasPhoto;
+    _showPhoto = (widget.initialShowPhoto || !_hasBarcode) && _hasPhoto;
   }
 
   @override
@@ -189,25 +191,45 @@ class _BarcodeReviewScreenState extends State<BarcodeReviewScreen> {
         foregroundColor: Colors.white,
         title: Text(_showPhoto ? 'Ảnh sản phẩm TF' : 'Xem mã Barcode'),
         actions: [
-          IconButton(
-            tooltip: 'Sao chép mã',
-            icon: const Icon(Icons.copy_rounded),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: widget.barcode));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Đã sao chép: ${widget.barcode}'),
-                  duration: const Duration(seconds: 1),
+          if (_hasBarcode)
+            IconButton(
+              tooltip: 'Sao chép mã',
+              icon: const Icon(Icons.copy_rounded),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: widget.barcode));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Đã sao chép: ${widget.barcode}'),
+                    duration: const Duration(seconds: 1),
+                  ),
+                );
+              },
+            ),
+          if (!_hasBarcode && widget.quantity != null)
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(right: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.gs25Blue.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-              );
-            },
-          ),
+                child: Text(
+                  'X${widget.quantity}',
+                  style: const TextStyle(
+                    color: Color(0xFFFFF5B8),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       body: Column(
         children: [
-          if (_hasPhoto)
+          if (_hasPhoto && _hasBarcode)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Container(

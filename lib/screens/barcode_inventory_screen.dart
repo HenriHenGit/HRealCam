@@ -16,6 +16,7 @@ import '../widgets/template_ui.dart';
 import '../widgets/tf_quantity_sheet.dart';
 import 'barcode_scan_screen.dart';
 import 'tf_barcode_scan_screen.dart';
+import 'tf_photo_capture_screen.dart';
 
 class BarcodeInventoryScreen extends StatefulWidget {
   final VoidCallback? onOpenDrawer;
@@ -139,6 +140,20 @@ class BarcodeInventoryScreenState extends State<BarcodeInventoryScreen> {
     }
   }
 
+  Future<void> _openTfPhotoCapture() async {
+    final result = await Navigator.of(context).push<List<TfProductItem>>(
+      MaterialPageRoute(
+        builder: (_) => const TfPhotoCaptureScreen(),
+      ),
+    );
+    if (result != null && result.isNotEmpty && mounted) {
+      setState(() {
+        _tfItems.addAll(result);
+      });
+      await _persistTfItems();
+    }
+  }
+
   Future<void> _addManual() async {
     final codes = QrFormula.parseBarcodesFromText(_manualController.text);
     if (codes.isEmpty) return;
@@ -189,6 +204,7 @@ class BarcodeInventoryScreenState extends State<BarcodeInventoryScreen> {
       initialBarcode: current.barcode,
       initialQuantity: current.quantity,
       allowEditBarcode: true,
+      allowEmptyBarcode: true,
       photoPath: current.displayPhotoPath,
       title: 'Chỉnh sửa sản phẩm TF',
       confirmLabel: 'Lưu thay đổi',
@@ -709,18 +725,64 @@ class BarcodeInventoryScreenState extends State<BarcodeInventoryScreen> {
                     barcode: item.barcode,
                     quantity: item.quantity,
                     photoPath: photoPath,
-                    initialShowPhoto: false,
+                    initialShowPhoto: !item.hasBarcode && hasPhoto,
                   ),
-                  child: GeneratedBarcodeView(
-                    data: item.barcode,
-                    height: 40,
-                    showText: true,
-                    textFontSize: 11.5,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                  ),
+                  child: item.hasBarcode
+                      ? GeneratedBarcodeView(
+                          data: item.barcode,
+                          height: 40,
+                          showText: true,
+                          textFontSize: 11.5,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                        )
+                      : Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: scheme.primary.withValues(alpha: 0.22),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.photo_camera_back_rounded,
+                                size: 20,
+                                color: scheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Sản phẩm không có barcode',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Nhấn để xem ảnh hoặc bấm Sửa để thêm mã',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                 ),
               ],
             ),
@@ -815,6 +877,60 @@ class BarcodeInventoryScreenState extends State<BarcodeInventoryScreen> {
                       : null,
                   onTap: openScanner,
                 ),
+                if (_isTfMode) ...[
+                  const SizedBox(height: 10),
+                  TemplateCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    onTap: _openTfPhotoCapture,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF101C2C),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Icon(
+                            Icons.camera_alt_rounded,
+                            color: Color(0xFFFFF5B8),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Chụp ảnh TF không cần barcode',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Dùng khi mã vạch bị mờ/rách — chụp ảnh & gán số lượng X',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // Options & Export actions card

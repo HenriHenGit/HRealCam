@@ -13,6 +13,7 @@ import '../services/orientation_service.dart';
 import '../services/watermark_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/edit_info_sheet.dart';
+import '../widgets/tf_quantity_sheet.dart';
 import '../widgets/watermark_overlay.dart';
 import 'photo_preview_screen.dart';
 
@@ -48,6 +49,7 @@ class CameraScreenState extends State<CameraScreen>
   bool _isInitializing = true;
   bool _isCapturing = false;
   bool _showShutterFlash = false;
+  bool _quickTfEnabled = false;
   String? _cameraError;
   String? _lastCapturedPath;
 
@@ -97,9 +99,13 @@ class CameraScreenState extends State<CameraScreen>
 
   void _resetConfigToDefault() {
     if (mounted) {
-      setState(() => _config = const WatermarkConfig());
+      setState(() {
+        _config = const WatermarkConfig();
+        _quickTfEnabled = false;
+      });
     } else {
       _config = const WatermarkConfig();
+      _quickTfEnabled = false;
     }
   }
 
@@ -462,19 +468,51 @@ class CameraScreenState extends State<CameraScreen>
       final xFile = await controller.takePicture();
       final bytes = await xFile.readAsBytes();
 
+      final captureTime = DateTime.now();
       final captureLines = _config.buildLines(
-        now: DateTime.now(),
+        now: captureTime,
         autoAddress: _autoAddress,
         autoArea: _autoArea,
         autoCity: _autoCity,
       );
 
-      final savedPath = await WatermarkService.applyWatermarkAndSave(
-        imageBytes: bytes,
-        config: _config,
-        lines: captureLines,
-        deviceOrientation: _deviceOrientation,
-      );
+      String savedPath;
+      int? tfQty;
+
+      if (_quickTfEnabled) {
+        if (!mounted) return;
+        final tfResult = await showTfQuantitySheet(
+          context,
+          initialBarcode: '',
+          initialQuantity: 1,
+          allowEditBarcode: false,
+          allowEmptyBarcode: true,
+          showBarcodeSection: false,
+          capturedImageBytes: bytes,
+          title: 'Nhập số lượng TF',
+          confirmLabel: 'Lưu ảnh TF',
+        );
+        if (tfResult == null || !mounted) {
+          return;
+        }
+        tfQty = tfResult.quantity;
+        savedPath = await WatermarkService.applyTfWatermarkAndSave(
+          imageBytes: bytes,
+          config: _config,
+          lines: captureLines,
+          quantity: tfQty,
+          itemId: 'quick_${captureTime.millisecondsSinceEpoch}',
+          deviceOrientation: _deviceOrientation,
+          saveToGallery: true,
+        );
+      } else {
+        savedPath = await WatermarkService.applyWatermarkAndSave(
+          imageBytes: bytes,
+          config: _config,
+          lines: captureLines,
+          deviceOrientation: _deviceOrientation,
+        );
+      }
 
       if (!mounted) return;
       setState(() {
@@ -483,15 +521,21 @@ class CameraScreenState extends State<CameraScreen>
 
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Row(
             children: [
-              Icon(Icons.check_circle, color: Colors.greenAccent, size: 20),
-              SizedBox(width: 8),
-              Text('Đã lưu ảnh vào thư viện điện thoại'),
+              const Icon(Icons.check_circle, color: Colors.greenAccent, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  tfQty != null
+                      ? 'Đã lưu ảnh TF (X$tfQty) vào thư viện điện thoại'
+                      : 'Đã lưu ảnh vào thư viện điện thoại',
+                ),
+              ),
             ],
           ),
-          duration: Duration(seconds: 2),
+          duration: const Duration(seconds: 2),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -613,6 +657,60 @@ class CameraScreenState extends State<CameraScreen>
                     padding: EdgeInsets.zero,
                     onPressed: _cycleFlash,
                     icon: Icon(_flashIcon(), color: barFg, size: 19),
+                  ),
+                  Tooltip(
+                    message: _quickTfEnabled
+                        ? 'Tắt chế độ TF nhanh'
+                        : 'Bật chế độ TF nhanh (hỏi số lượng X khi chụp)',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        setState(() => _quickTfEnabled = !_quickTfEnabled);
+                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              _quickTfEnabled
+                                  ? 'Đã bật TF nhanh: chụp sẽ hỏi số lượng X'
+                                  : 'Đã tắt chế độ TF nhanh',
+                            ),
+                            duration: const Duration(milliseconds: 1300),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _quickTfEnabled
+                              ? const Color(0xFF101C2C)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _quickTfEnabled
+                                ? const Color(0xFFFFF5B8)
+                                : barFg.withValues(alpha: 0.35),
+                            width: _quickTfEnabled ? 1.4 : 1.0,
+                          ),
+                        ),
+                        child: Text(
+                          'TF',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                            color: _quickTfEnabled
+                                ? const Color(0xFFFFF5B8)
+                                : barFg,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   IconButton(
                     tooltip: 'Lưới căn khung',
@@ -823,6 +921,41 @@ class CameraScreenState extends State<CameraScreen>
                 deviceOrientation: _deviceOrientation,
                 onTap: _openEditInfoSheet,
               ),
+              if (_quickTfEnabled)
+                Positioned(
+                  left: 12,
+                  bottom: 12,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.52),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFFFFF5B8)
+                              .withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'TF • X?',
+                            style: TextStyle(
+                              fontFamily: 'SVNArial',
+                              color: Color(0xFFFFF5B8),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (_showShutterFlash)
                 IgnorePointer(
                   child: Container(

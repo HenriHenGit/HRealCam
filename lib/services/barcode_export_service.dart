@@ -260,7 +260,8 @@ class BarcodeExportService {
     final rowsXml = StringBuffer();
     for (int i = 0; i < items.length; i++) {
       final rowNum = i + 1;
-      final escapedCode = _escapeXml(items[i].barcode);
+      final label = items[i].hasBarcode ? items[i].barcode : 'Không có mã';
+      final escapedCode = _escapeXml(label);
       final qty = items[i].quantity;
       rowsXml.write(
         '<row r="$rowNum">'
@@ -425,9 +426,10 @@ class BarcodeExportService {
               final idx = i + j;
               if (idx < items.length) {
                 final item = items[idx];
-                final code = item.barcode;
+                final code = item.barcode.trim();
+                final hasBarcode = code.isNotEmpty;
                 final photo = photoImages[idx];
-                final isAscii = code.isNotEmpty &&
+                final isAscii = hasBarcode &&
                     code.codeUnits.every((c) => c >= 32 && c <= 126);
 
                 rowChildren.add(
@@ -472,26 +474,49 @@ class BarcodeExportService {
                           ),
                           pw.SizedBox(height: 8),
 
-                          // Generated barcode underneath photo
-                          pw.BarcodeWidget(
-                            barcode: isAscii
-                                ? pw.Barcode.code128()
-                                : pw.Barcode.qrCode(),
-                            data: code,
-                            width: isAscii ? 205 : 70,
-                            height: isAscii ? 46 : 70,
-                            drawText: false,
-                          ),
-                          pw.SizedBox(height: 5),
-                          pw.Text(
-                            code,
-                            style: pw.TextStyle(
-                              font: ttf,
-                              fontSize: 10.5,
-                              fontWeight: pw.FontWeight.bold,
+                          // Generated barcode underneath photo (or label when no barcode)
+                          if (hasBarcode) ...[
+                            pw.BarcodeWidget(
+                              barcode: isAscii
+                                  ? pw.Barcode.code128()
+                                  : pw.Barcode.qrCode(),
+                              data: code,
+                              width: isAscii ? 205 : 70,
+                              height: isAscii ? 46 : 70,
+                              drawText: false,
                             ),
-                            textAlign: pw.TextAlign.center,
-                          ),
+                            pw.SizedBox(height: 5),
+                            pw.Text(
+                              code,
+                              style: pw.TextStyle(
+                                font: ttf,
+                                fontSize: 10.5,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                              textAlign: pw.TextAlign.center,
+                            ),
+                          ] else
+                            pw.Container(
+                              width: double.infinity,
+                              padding: const pw.EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 8,
+                              ),
+                              decoration: pw.BoxDecoration(
+                                color: PdfColors.grey100,
+                                borderRadius: pw.BorderRadius.circular(4),
+                              ),
+                              alignment: pw.Alignment.center,
+                              child: pw.Text(
+                                'Sản phẩm không có mã barcode',
+                                style: pw.TextStyle(
+                                  font: ttf,
+                                  fontSize: 9.5,
+                                  color: PdfColors.grey700,
+                                ),
+                                textAlign: pw.TextAlign.center,
+                              ),
+                            ),
                           pw.SizedBox(height: 6),
 
                           // Quantity badge

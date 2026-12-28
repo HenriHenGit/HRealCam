@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../widgets/generated_barcode_view.dart';
 import '../widgets/tf_quantity_sheet.dart';
 import '../widgets/watermark_overlay.dart';
+import 'tf_photo_capture_screen.dart';
 
 /// Scanner for "TF Sản phẩm" mode:
 /// - Detects barcode and captures the camera frame simultaneously (`returnImage: true`).
@@ -431,6 +432,29 @@ class _TfBarcodeScanScreenState extends State<TfBarcodeScanScreen> {
     Navigator.of(context).pop(List<TfProductItem>.from(_scannedItems.value));
   }
 
+  Future<void> _openNoBarcodeCapture() async {
+    if (_isPrompting || _isSaving.value || _popping) return;
+    _isPrompting = true;
+    try {
+      await _scannerController.stop();
+      if (!mounted) return;
+      final extraItems = await Navigator.of(context).push<List<TfProductItem>>(
+        MaterialPageRoute(builder: (_) => const TfPhotoCaptureScreen()),
+      );
+      if (!mounted) return;
+      if (extraItems != null && extraItems.isNotEmpty) {
+        _scannedItems.value = [..._scannedItems.value, ...extraItems];
+      }
+    } finally {
+      if (mounted && !_popping) {
+        try {
+          await _scannerController.start();
+        } catch (_) {}
+      }
+      _isPrompting = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -451,6 +475,19 @@ class _TfBarcodeScanScreenState extends State<TfBarcodeScanScreen> {
           ),
           title: const Text('Quét TF Sản phẩm'),
           actions: [
+            TextButton.icon(
+              onPressed: _openNoBarcodeCapture,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFFF5B8),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.camera_alt_rounded, size: 17),
+              label: const Text(
+                'Không mã',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
             ValueListenableBuilder<bool>(
               valueListenable: _loadingGps,
               builder: (_, loading, _) => IconButton(
@@ -784,7 +821,9 @@ class _TfBarcodeScanScreenState extends State<TfBarcodeScanScreen> {
                                     ),
                                   ),
                                   label: Text(
-                                    item.barcode,
+                                    item.hasBarcode
+                                        ? item.barcode
+                                        : 'Không mã #${revIndex + 1}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   onPressed: () {
