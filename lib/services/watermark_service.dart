@@ -151,4 +151,220 @@ class WatermarkService {
 
     return file.path;
   }
+
+  static Future<Directory> _ensureTfPhotoDir() async {
+    final docsDir = await getApplicationDocumentsDirectory();
+    final tfDir = Directory('${docsDir.path}/tf_photos');
+    if (!await tfDir.exists()) {
+      await tfDir.create(recursive: true);
+    }
+    return tfDir;
+  }
+
+  /// Saves the unwatermarked captured frame persistently so editing the TF
+  /// quantity later can cleanly re-render the watermark without double-drawing.
+  static Future<String> saveRawTfPhoto({
+    required Uint8List imageBytes,
+    required String itemId,
+  }) async {
+    final tfDir = await _ensureTfPhotoDir();
+    final file = File('${tfDir.path}/RAW_$itemId.jpg');
+    await file.writeAsBytes(imageBytes, flush: true);
+    return file.path;
+  }
+
+  /// Burns the real-time info at the bottom-right corner (identical to the
+  /// real-time camera) plus `"X<quantity>"` on the right side in size 30
+  /// warm yellow-white with subtle shadow, saves persistently for TF list/PDF,
+  /// and optionally saves to the device gallery.
+  static Future<String> applyTfWatermarkAndSave({
+    required Uint8List imageBytes,
+    required WatermarkConfig config,
+    required List<String> lines,
+    required int quantity,
+    required String itemId,
+    DeviceOrientation deviceOrientation = DeviceOrientation.portraitUp,
+    String? previousWatermarkedPath,
+    bool saveToGallery = true,
+  }) async {
+    final codec = await ui.instantiateImageCodec(imageBytes);
+    final frame = await codec.getNextFrame();
+    final ui.Image originalImage = frame.image;
+
+    final int srcW = originalImage.width;
+    final int srcH = originalImage.height;
+
+    final bool wantLandscape =
+        deviceOrientation == DeviceOrientation.landscapeLeft ||
+            deviceOrientation == DeviceOrientation.landscapeRight;
+    final bool srcIsPortrait = srcH > srcW;
+
+    int rotateQuarterTurns = 0;
+    if (wantLandscape && srcIsPortrait) {
+      rotateQuarterTurns =
+          deviceOrientation == DeviceOrientation.landscapeLeft ? 3 : 1;
+    } else if (!wantLandscape && !srcIsPortrait) {
+      rotateQuarterTurns = 1;
+    }
+
+    final int outW = (rotateQuarterTurns % 2 == 1) ? srcH : srcW;
+    final int outH = (rotateQuarterTurns % 2 == 1) ? srcW : srcH;
+    final double imgWidth = outW.toDouble();
+    final double imgHeight = outH.toDouble();
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, imgWidth, imgHeight));
+
+    canvas.save();
+    if (rotateQuarterTurns == 1) {
+      canvas.translate(imgWidth, 0);
+      canvas.rotate(math.pi / 2);
+    } else if (rotateQuarterTurns == 2) {
+      canvas.translate(imgWidth, imgHeight);
+      canvas.rotate(math.pi);
+    } else if (rotateQuarterTurns == 3) {
+      canvas.translate(0, imgHeight);
+      canvas.rotate(-math.pi / 2);
+    }
+    canvas.drawImage(originalImage, Offset.zero, Paint());
+    canvas.restore();
+
+    final double shortSide = math.min(imgWidth, imgHeight);
+    final double scale = (shortSide / 390.0).clamp(1.0, 12.0);
+    final double margin = 14.0 * scale;
+    final double maxBoxWidth = imgWidth * 0.88;
+
+    double realtimeBoxTop = imgHeight - margin;
+
+    // 1. Bottom-right real-time info (identical to real-time camera)
+    if (lines.isNotEmpty) {
+      final bool hasBackground = config.backgroundOpacity > 0.01;
+      final double paddingH = hasBackground ? 10.0 * scale : 0.0;
+      final double paddingV = hasBackground ? 6.0 * scale : 0.0;
+
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: lines.join('\n'),
+          style: config.buildTextStyle(scale: scale),
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.right,
+      );
+      textPainter.layout(maxWidth: maxBoxWidth - paddingH * 2);
+
+      final double boxWidth = textPainter.width + paddingH * 2;
+      final double boxHeight = textPainter.height + paddingV * 2;
+      final double boxLeft = imgWidth - boxWidth - margin;
+      final double boxTop = imgHeight - boxHeight - margin;
+      realtimeBoxTop = boxTop;
+
+      if (hasBackground) {
+        final bgRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(boxLeft, boxTop, boxWidth, boxHeight),
+          Radius.circular(6.0 * scale),
+        );
+        final bgPaint = Paint()
+          ..color = Colors.black.withValues(alpha: config.backgroundOpacity);
+        canvas.drawRRect(bgRect, bgPaint);
+      }
+
+      textPainter.paint(
+        canvas,
+        Offset(boxLeft + paddingH, boxTop + paddingV),
+      );
+    }
+
+    // 2. Right side "X<quantity>" label: font size 30, warm yellow-white with subtle shadow
+    final qtyText = 'X$quantity';
+    final qtyPainter = TextPainter(
+      text: TextSpan(
+        text: qtyText,
+        style: TextStyle(
+          fontFamily: config.font.fontFamily,
+          color: const Color(0xFFFFF5B8),
+          fontSize: 30.0 * scale,
+          fontWeight: FontWeight.w700,
+          height: 1.05,
+          letterSpacing: 0.4 * scale,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          shadows: [
+            Shadow(
+              color: Colors.black.withValues(alpha: 0.88),
+              blurRadius: 3.0 * scale,
+              offset: Offset(1.2 * scale, 1.2 * scale),
+            ),
+            Shadow(
+              color: Colors.black.withValues(alpha: 0.45),
+              blurRadius: 6.0 * scale,
+              offset: Offset.zero,
+            ),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.right,
+    );
+    qtyPainter.layout(maxWidth: maxBoxWidth);
+
+    final double qtyGap = lines.isNotEmpty ? 4.0 * scale : 0.0;
+    final double qtyLeft = imgWidth - qtyPainter.width - margin;
+    final double qtyTop =
+        (realtimeBoxTop - qtyGap - qtyPainter.height).clamp(margin, imgHeight);
+
+    qtyPainter.paint(canvas, Offset(qtyLeft, qtyTop));
+
+    final picture = recorder.endRecording();
+    final ui.Image finalImage = await picture.toImage(outW, outH);
+
+    final ByteData? byteData =
+        await finalImage.toByteData(format: ui.ImageByteFormat.png);
+    originalImage.dispose();
+    finalImage.dispose();
+
+    if (byteData == null) {
+      throw Exception('Không thể xuất dữ liệu ảnh TF sau khi gắn watermark.');
+    }
+
+    final pngBytes = byteData.buffer.asUint8List();
+    final tfDir = await _ensureTfPhotoDir();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final file = File('${tfDir.path}/TF_${itemId}_$stamp.png');
+    await file.writeAsBytes(pngBytes, flush: true);
+
+    if (previousWatermarkedPath != null &&
+        previousWatermarkedPath.isNotEmpty &&
+        previousWatermarkedPath != file.path) {
+      try {
+        final prev = File(previousWatermarkedPath);
+        if (await prev.exists()) {
+          await prev.delete();
+        }
+      } catch (_) {}
+    }
+
+    if (saveToGallery) {
+      try {
+        await Gal.putImage(file.path, album: 'HRealCam');
+      } catch (_) {
+        // Gallery save is best-effort so TF scanning still succeeds offline/without gallery permission
+      }
+    }
+
+    return file.path;
+  }
+
+  static Future<void> deleteTfPhotoFiles({
+    String? rawPhotoPath,
+    String? watermarkedPhotoPath,
+  }) async {
+    for (final path in [rawPhotoPath, watermarkedPhotoPath]) {
+      if (path == null || path.isEmpty) continue;
+      try {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {}
+    }
+  }
 }

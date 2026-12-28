@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timestamp_camera_app/models/qr_item.dart';
+import 'package:timestamp_camera_app/models/tf_product_item.dart';
 import 'package:timestamp_camera_app/models/watermark_config.dart';
 import 'package:timestamp_camera_app/services/barcode_export_service.dart';
 import 'package:timestamp_camera_app/services/camera_lens_service.dart';
@@ -114,5 +115,41 @@ void main() {
     );
     expect(physicalPresets.first.cameraId, '2');
     expect(physicalPresets.last.cameraId, '3');
+  });
+
+  test('BarcodeExportService builds valid 2-column TF XLSX (barcode + quantity)', () {
+    final items = [
+      TfProductItem(
+        id: '1',
+        barcode: '0089345678901',
+        quantity: 5,
+        scannedAt: DateTime(2026, 12, 29, 1, 0),
+      ),
+      TfProductItem(
+        id: '2',
+        barcode: '2701033000138',
+        quantity: 12,
+        scannedAt: DateTime(2026, 12, 29, 1, 5),
+      ),
+    ];
+
+    final bytes = BarcodeExportService.buildTfXlsxBytes(items);
+    final archive = ZipDecoder().decodeBytes(bytes);
+
+    final sheetFile = archive.findFile('xl/worksheets/sheet1.xml');
+    expect(sheetFile, isNotNull);
+    final xml = utf8.decode(sheetFile!.content as List<int>);
+    expect(
+      xml,
+      contains('<c r="A1" t="inlineStr"><is><t>0089345678901</t></is></c><c r="B1"><v>5</v></c>'),
+    );
+    expect(
+      xml,
+      contains('<c r="A2" t="inlineStr"><is><t>2701033000138</t></is></c><c r="B2"><v>12</v></c>'),
+    );
+
+    final decoded = TfProductItem.fromJson(items.first.toJson());
+    expect(decoded.barcode, '0089345678901');
+    expect(decoded.quantity, 5);
   });
 }
