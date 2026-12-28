@@ -283,7 +283,7 @@ class _TfQuantitySheetContentState extends State<_TfQuantitySheetContent> {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Góc phải ảnh cùng thông tin Real-time',
+                          'Số lượng ở góc trái • Real-time ở góc phải',
                           style: TextStyle(
                             color: Colors.white54,
                             fontSize: 11,

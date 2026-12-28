@@ -173,10 +173,10 @@ class WatermarkService {
     return file.path;
   }
 
-  /// Burns the real-time info at the bottom-right corner (identical to the
-  /// real-time camera) plus `"X<quantity>"` on the right side in size 30
-  /// warm yellow-white with subtle shadow, saves persistently for TF list/PDF,
-  /// and optionally saves to the device gallery.
+  /// Burns the real-time info at the bottom-right corner and `"X<quantity>"`
+  /// at the bottom-left corner in balanced proportions (warm yellow-white with
+  /// subtle shadow), saves persistently for TF list/PDF, and optionally saves
+  /// to the device gallery.
   static Future<String> applyTfWatermarkAndSave({
     required Uint8List imageBytes,
     required WatermarkConfig config,
@@ -232,59 +232,25 @@ class WatermarkService {
     final double shortSide = math.min(imgWidth, imgHeight);
     final double scale = (shortSide / 390.0).clamp(1.0, 12.0);
     final double margin = 14.0 * scale;
-    final double maxBoxWidth = imgWidth * 0.88;
+    final double centerGap = 16.0 * scale;
 
-    double realtimeBoxTop = imgHeight - margin;
-
-    // 1. Bottom-right real-time info (identical to real-time camera)
-    if (lines.isNotEmpty) {
-      final bool hasBackground = config.backgroundOpacity > 0.01;
-      final double paddingH = hasBackground ? 10.0 * scale : 0.0;
-      final double paddingV = hasBackground ? 6.0 * scale : 0.0;
-
-      final textPainter = TextPainter(
-        text: TextSpan(
-          text: lines.join('\n'),
-          style: config.buildTextStyle(scale: scale),
-        ),
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.right,
-      );
-      textPainter.layout(maxWidth: maxBoxWidth - paddingH * 2);
-
-      final double boxWidth = textPainter.width + paddingH * 2;
-      final double boxHeight = textPainter.height + paddingV * 2;
-      final double boxLeft = imgWidth - boxWidth - margin;
-      final double boxTop = imgHeight - boxHeight - margin;
-      realtimeBoxTop = boxTop;
-
-      if (hasBackground) {
-        final bgRect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(boxLeft, boxTop, boxWidth, boxHeight),
-          Radius.circular(6.0 * scale),
-        );
-        final bgPaint = Paint()
-          ..color = Colors.black.withValues(alpha: config.backgroundOpacity);
-        canvas.drawRRect(bgRect, bgPaint);
-      }
-
-      textPainter.paint(
-        canvas,
-        Offset(boxLeft + paddingH, boxTop + paddingV),
-      );
-    }
-
-    // 2. Right side "X<quantity>" label: font size 30, warm yellow-white with subtle shadow
+    // 1. Bottom-left "X<quantity>" label: warm yellow-white with subtle shadow,
+    //    auto-balanced size so 1-2 digits, 3 digits, or 4+ digits stay harmonious
+    //    beside the bottom-right real-time block.
     final qtyText = 'X$quantity';
+    final double baseQtyFontSize = qtyText.length <= 3
+        ? 36.0
+        : (qtyText.length == 4 ? 32.0 : 28.0);
+
     final qtyPainter = TextPainter(
       text: TextSpan(
         text: qtyText,
         style: TextStyle(
           fontFamily: config.font.fontFamily,
           color: const Color(0xFFFFF5B8),
-          fontSize: 30.0 * scale,
+          fontSize: baseQtyFontSize * scale,
           fontWeight: FontWeight.w700,
-          height: 1.05,
+          height: 1.0,
           letterSpacing: 0.4 * scale,
           fontFeatures: const [FontFeature.tabularFigures()],
           shadows: [
@@ -302,16 +268,62 @@ class WatermarkService {
         ),
       ),
       textDirection: TextDirection.ltr,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.left,
     );
-    qtyPainter.layout(maxWidth: maxBoxWidth);
+    qtyPainter.layout(maxWidth: imgWidth * 0.42);
 
-    final double qtyGap = lines.isNotEmpty ? 4.0 * scale : 0.0;
-    final double qtyLeft = imgWidth - qtyPainter.width - margin;
+    final double qtyLeft = margin;
     final double qtyTop =
-        (realtimeBoxTop - qtyGap - qtyPainter.height).clamp(margin, imgHeight);
-
+        (imgHeight - qtyPainter.height - margin).clamp(margin, imgHeight);
     qtyPainter.paint(canvas, Offset(qtyLeft, qtyTop));
+
+    // 2. Bottom-right real-time info (balanced font size alongside left X<qty>)
+    if (lines.isNotEmpty) {
+      final bool hasBackground = config.backgroundOpacity > 0.01;
+      final double paddingH = hasBackground ? 10.0 * scale : 0.0;
+      final double paddingV = hasBackground ? 6.0 * scale : 0.0;
+
+      final double balancedRealtimeFont =
+          math.min(config.fontSize, 14.0) * scale;
+      final TextStyle realtimeStyle = config
+          .buildTextStyle(scale: scale)
+          .copyWith(fontSize: balancedRealtimeFont);
+
+      final double availableRightWidth = math.max(
+        imgWidth * 0.50,
+        imgWidth - margin * 2 - qtyPainter.width - centerGap,
+      );
+
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: lines.join('\n'),
+          style: realtimeStyle,
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.right,
+      );
+      textPainter.layout(maxWidth: availableRightWidth - paddingH * 2);
+
+      final double boxWidth = textPainter.width + paddingH * 2;
+      final double boxHeight = textPainter.height + paddingV * 2;
+      final double boxLeft = imgWidth - boxWidth - margin;
+      final double boxTop = imgHeight - boxHeight - margin;
+
+      if (hasBackground) {
+        final bgRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(boxLeft, boxTop, boxWidth, boxHeight),
+          Radius.circular(6.0 * scale),
+        );
+        final bgPaint = Paint()
+          ..color = Colors.black.withValues(alpha: config.backgroundOpacity);
+        canvas.drawRRect(bgRect, bgPaint);
+      }
+
+      textPainter.paint(
+        canvas,
+        Offset(boxLeft + paddingH, boxTop + paddingV),
+      );
+    }
 
     final picture = recorder.endRecording();
     final ui.Image finalImage = await picture.toImage(outW, outH);
